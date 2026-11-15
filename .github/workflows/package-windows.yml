@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  EXPECTED_SOURCE_COMMIT: e475bc419e7a9e511c7908ce7db49bfa6a9d2e16
-  EXPECTED_SOURCE_SHA256: 7ba237db6aa9680c78e7bee53e8ee02ff011531073d03de796b9afce2dd18fcd
+  EXPECTED_SOURCE_COMMIT: 49ae0e3ddd08832d1092e0a5ff2d3a41c75fc73a
+  EXPECTED_SOURCE_SHA256: a6f2b8ea289ddd84227e2ace178cd6daf77c63f726094aa5ea6fe37b3d565460
 
 jobs:
   windows-release:
