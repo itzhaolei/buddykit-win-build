@@ -88,7 +88,9 @@ jobs:
           plaintext = SecretBox(key).decrypt(encrypted)
           expected = os.environ['EXPECTED_SOURCE_SHA256'].strip().lower()
           actual = hashlib.sha256(plaintext).hexdigest()
-          print('decrypted source SHA256:', actual)
+          print('decrypted source SHA256:', repr(actual), len(actual))
+          print('expected source SHA256:', repr(expected), len(expected))
+          print('checksum equal:', actual == expected)
           if actual != expected:
               raise RuntimeError('Build input checksum does not match the approved source')
           source = Path(os.environ['SOURCE_ROOT'])
