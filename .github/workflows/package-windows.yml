@@ -87,7 +87,9 @@ jobs:
           encrypted = Path('.github/release-inputs/BuddyKit-3.0.8-71.tar.enc').read_bytes()
           plaintext = SecretBox(key).decrypt(encrypted)
           expected = os.environ['EXPECTED_SOURCE_SHA256']
-          if hashlib.sha256(plaintext).hexdigest() != expected:
+          actual = hashlib.sha256(plaintext).hexdigest()
+          print('decrypted source SHA256:', actual)
+          if actual != expected:
               raise RuntimeError('Build input checksum does not match the approved source')
           source = Path(os.environ['SOURCE_ROOT'])
           source.mkdir(parents=True, exist_ok=True)
