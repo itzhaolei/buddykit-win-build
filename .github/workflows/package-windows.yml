@@ -22,7 +22,7 @@ concurrency:
 
 env:
   EXPECTED_SOURCE_COMMIT: f8b7fe1927a41eca884cdce22779876f97071fd2
-  EXPECTED_SOURCE_SHA256: eaf368c54f578a5a5c379d5762d79554c03fbaeacdadc20b26dc6d1ccb2230
+  \g<1>eaf368c54f578a5a3a5c379d5762d79554c03fbaeacdadc20b26dc6d1ccb2230
 
 jobs:
   windows-release:
