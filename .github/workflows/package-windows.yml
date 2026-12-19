@@ -22,7 +22,7 @@ concurrency:
 
 env:
   EXPECTED_SOURCE_COMMIT: f8b7fe1927a41eca884cdce22779876f97071fd2
-  EXPECTED_SOURCE_SHA256: eaf368c54f578a5a3c379d5762d79554c03fbaeacdadc20b26dc6d1ccb2230
+  EXPECTED_SOURCE_SHA256: eaf368c54f578a5a5c379d5762d79554c03fbaeacdadc20b26dc6d1ccb2230
 
 jobs:
   windows-release:
@@ -88,9 +88,6 @@ jobs:
           plaintext = SecretBox(key).decrypt(encrypted)
           expected = os.environ['EXPECTED_SOURCE_SHA256'].strip().lower()
           actual = hashlib.sha256(plaintext).hexdigest()
-          print('decrypted source SHA256:', repr(actual), len(actual))
-          print('expected source SHA256:', repr(expected), len(expected))
-          print('checksum equal:', actual == expected)
           if actual != expected:
               raise RuntimeError('Build input checksum does not match the approved source')
           source = Path(os.environ['SOURCE_ROOT'])
