@@ -1,4 +1,4 @@
-name: Verify and package Windows 3.0.9+72
+name: Verify and package Windows 3.0.10+73
 
 # 免费打包跑道：公开仓库的 Windows runner 不消耗计费分钟，构建输入是
 # PyNaCl SecretBox 加密的源码归档（.github/release-inputs/），密钥只放在
@@ -17,12 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-3.0.9-72-${{ inputs.source_commit }}
+  group: windows-3.0.10-73-${{ inputs.source_commit }}
   cancel-in-progress: false
 
 env:
-  EXPECTED_SOURCE_COMMIT: 1648621cacd6946942729c2f3aa806637b787064
-  EXPECTED_SOURCE_SHA256: 202991612a9392f95fc84b2c783576e9097dc1af0e558be30b35445dab07c525
+  EXPECTED_SOURCE_COMMIT: 61ef9f6184871bed56b805780039d1eccfa651c9
+  EXPECTED_SOURCE_SHA256: 43540b60b8925af50f138ea4791103aefeff5077b701d69db4459db8bf7c449a
 
 jobs:
   windows-release:
@@ -41,7 +41,7 @@ jobs:
           if ($env:SOURCE_COMMIT -notmatch '^[0-9a-f]{40}$') { throw 'An exact source commit is required.' }
           if ($env:SOURCE_COMMIT -ne $env:EXPECTED_SOURCE_COMMIT) { throw 'Requested commit is not the approved build input.' }
           if ([string]::IsNullOrWhiteSpace($env:BUILD_KEY)) { throw 'BUDDYKIT_BUILD_KEY secret is missing.' }
-          $env:BK_EVIDENCE = Join-Path $env:RUNNER_TEMP 'buddykit-windows-3.0.9-72-evidence'
+          $env:BK_EVIDENCE = Join-Path $env:RUNNER_TEMP 'buddykit-windows-3.0.10-73-evidence'
           ('BK_EVIDENCE=' + $env:BK_EVIDENCE) | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
           New-Item -ItemType Directory -Path $env:BK_EVIDENCE -Force | Out-Null
           git config --global core.autocrlf false
@@ -84,7 +84,7 @@ jobs:
           key = base64.b64decode(os.environ['BUDDYKIT_BUILD_KEY'], validate=True)
           if len(key) != SecretBox.KEY_SIZE:
               raise RuntimeError('Invalid build decryption key length')
-          encrypted = Path('.github/release-inputs/BuddyKit-3.0.9-72.tar.enc').read_bytes()
+          encrypted = Path('.github/release-inputs/BuddyKit-3.0.10-73.tar.enc').read_bytes()
           plaintext = SecretBox(key).decrypt(encrypted)
           expected = os.environ['EXPECTED_SOURCE_SHA256'].strip().lower()
           actual = hashlib.sha256(plaintext).hexdigest()
@@ -92,7 +92,7 @@ jobs:
               raise RuntimeError('Build input checksum does not match the approved source')
           source = Path(os.environ['SOURCE_ROOT'])
           source.mkdir(parents=True, exist_ok=True)
-          archive = Path(os.environ['RUNNER_TEMP']) / 'BuddyKit-3.0.9-72-source.tar.gz'
+          archive = Path(os.environ['RUNNER_TEMP']) / 'BuddyKit-3.0.10-73-source.tar.gz'
           archive.write_bytes(plaintext)
           del plaintext, key, encrypted
           with tarfile.open(archive, 'r:gz') as bundle:
@@ -100,9 +100,9 @@ jobs:
           archive.unlink()
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Source decryption failed.' }
-          if ((Get-Content -Raw '.build/src/app/pubspec.yaml') -notmatch '(?m)^version:\s*3\.0\.9\+72\s*$') { throw 'Expected source version 3.0.9+72.' }
+          if ((Get-Content -Raw '.build/src/app/pubspec.yaml') -notmatch '(?m)^version:\s*3\.0\.10\+73\s*$') { throw 'Expected source version 3.0.10+73.' }
           if (-not (Test-Path -LiteralPath '.build/src/runtime/tocodex-base/data/plugins.yml' -PathType Leaf)) { throw 'Magpie runtime base is missing from the source.' }
-          @{ sourceCommit = $env:EXPECTED_SOURCE_COMMIT; sourceArchiveSHA256 = $env:EXPECTED_SOURCE_SHA256; version = '3.0.9'; build = 72; repositoryPrivate = $true; realWorkBuddyAcceptance = $false } |
+          @{ sourceCommit = $env:EXPECTED_SOURCE_COMMIT; sourceArchiveSHA256 = $env:EXPECTED_SOURCE_SHA256; version = '3.0.10'; build = 73; repositoryPrivate = $true; realWorkBuddyAcceptance = $false } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'source.json') -Encoding ASCII
 
       - name: Set up Flutter
@@ -173,13 +173,13 @@ jobs:
         id: release
         working-directory: .build/src/app
         run: |
-          & ..\scripts\ci\run_logged_windows_command.ps1 -Command 'call flutter build windows --no-pub --release --build-name=3.0.9 --build-number=72' -LogPath (Join-Path $env:BK_EVIDENCE 'release.log')
+          & ..\scripts\ci\run_logged_windows_command.ps1 -Command 'call flutter build windows --no-pub --release --build-name=3.0.10 --build-number=73' -LogPath (Join-Path $env:BK_EVIDENCE 'release.log')
           if ($LASTEXITCODE -ne 0) { throw 'Windows release compilation failed.' }
           $bundle = 'build/windows/x64/runner/Release'
           foreach ($file in @('buddykit.exe', 'flutter_windows.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'data/app.so', 'data/flutter_assets/assets/tray_icon.ico')) {
             if (-not (Test-Path -LiteralPath (Join-Path $bundle $file) -PathType Leaf)) { throw ('Missing runtime file: ' + $file) }
           }
-          if ((Get-Item (Join-Path $bundle 'buddykit.exe')).VersionInfo.ProductVersion -ne '3.0.9+72') { throw 'Executable version/build mismatch.' }
+          if ((Get-Item (Join-Path $bundle 'buddykit.exe')).VersionInfo.ProductVersion -ne '3.0.10+73') { throw 'Executable version/build mismatch.' }
 
       - name: Stage magpie runtime into the release bundle
         id: stage_runtime
@@ -195,7 +195,7 @@ jobs:
       - name: Exclude product UIA controls and debugger bridges
         id: native_no_uia
         run: |
-          & .\scripts\ci\verify_windows_no_uia.ps1 -SourceRoot (Get-Location).Path -BundlePath (Resolve-Path app/build/windows/x64/runner/Release).Path -EvidencePath (Join-Path $env:BK_EVIDENCE 'native-no-uia.json') -ExpectedVersion '3.0.9' -ExpectedBuild 72
+          & .\scripts\ci\verify_windows_no_uia.ps1 -SourceRoot (Get-Location).Path -BundlePath (Resolve-Path app/build/windows/x64/runner/Release).Path -EvidencePath (Join-Path $env:BK_EVIDENCE 'native-no-uia.json') -ExpectedVersion '3.0.10' -ExpectedBuild 73
 
       - name: Verify real sidebar version
         id: version
@@ -229,21 +229,21 @@ jobs:
         id: installer
         if: steps.prepackage_gate.outcome == 'success'
         run: |
-          & .\scripts\ci\run_logged_windows_command.ps1 -Command 'iscc /DMyAppVersion=3.0.9 packaging\windows\BuddyKit.iss' -LogPath (Join-Path $env:BK_EVIDENCE 'installer.log')
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath dist/BuddyKit-3.0.9-Setup.exe -PathType Leaf)) { throw 'Installer packaging failed.' }
+          & .\scripts\ci\run_logged_windows_command.ps1 -Command 'iscc /DMyAppVersion=3.0.10 packaging\windows\BuddyKit.iss' -LogPath (Join-Path $env:BK_EVIDENCE 'installer.log')
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath dist/BuddyKit-3.0.10-Setup.exe -PathType Leaf)) { throw 'Installer packaging failed.' }
 
       - name: Install packaged application into an isolated directory
         id: install_smoke
         if: steps.installer.outcome == 'success'
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = (Resolve-Path dist/BuddyKit-3.0.9-Setup.exe).Path
-          $destination = Join-Path $env:RUNNER_TEMP 'BuddyKit-installed-3.0.9-72'
+          $installer = (Resolve-Path dist/BuddyKit-3.0.10-Setup.exe).Path
+          $destination = Join-Path $env:RUNNER_TEMP 'BuddyKit-installed-3.0.10-73'
           $process = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $destination + '"')) -PassThru
           if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Installer timed out.' }
           if ($process.ExitCode -ne 0) { throw 'Installer did not complete successfully.' }
           $installed = Join-Path $destination 'buddykit.exe'
-          if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne '3.0.9+72') { throw 'Installed executable version mismatch.' }
+          if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne '3.0.10+73') { throw 'Installed executable version mismatch.' }
           $expectedHash = (Get-FileHash app/build/windows/x64/runner/Release/buddykit.exe -Algorithm SHA256).Hash
           if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Installed executable differs from verified release.' }
           # The To gateway needs the magpie runtime beside the executable.
@@ -251,7 +251,7 @@ jobs:
             if (-not (Test-Path -LiteralPath (Join-Path $destination $file))) { throw ('Installed bundle is missing magpie runtime file: ' + $file) }
           }
           & .\scripts\test_windows_app_version.ps1 -ExecutablePath $installed -EvidenceDirectory (Join-Path $env:BK_EVIDENCE 'installed-version')
-          @{ passed = $true; installerExitCode = $process.ExitCode; installedProductVersion = '3.0.9+72'; executableSHA256 = $expectedHash.ToLowerInvariant(); magpieRuntimeStaged = $true } |
+          @{ passed = $true; installerExitCode = $process.ExitCode; installedProductVersion = '3.0.10+73'; executableSHA256 = $expectedHash.ToLowerInvariant(); magpieRuntimeStaged = $true } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'install-smoke.json') -Encoding ASCII
 
       - name: Require all gates and record final installer identity
@@ -270,9 +270,9 @@ jobs:
             $outcomes[$key] = if ($null -eq $property) { 'missing' } else { $property.Value.outcome }
           }
           $passed = @($outcomes.Values | Where-Object { $_ -ne 'success' }).Count -eq 0
-          $result = [ordered]@{ success = $passed; sourceCommit = $env:EXPECTED_SOURCE_COMMIT; workflowCommit = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT; version = '3.0.9'; build = 72; outcomes = $outcomes; realWorkBuddyAcceptance = $false; actualWebsiteButtonUpdate = 'pending publication of official 3.0.9+72 feed' }
+          $result = [ordered]@{ success = $passed; sourceCommit = $env:EXPECTED_SOURCE_COMMIT; workflowCommit = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT; version = '3.0.10'; build = 73; outcomes = $outcomes; realWorkBuddyAcceptance = $false; actualWebsiteButtonUpdate = 'pending publication of official 3.0.10+73 feed' }
           if ($passed) {
-            $file = Get-Item -LiteralPath dist/BuddyKit-3.0.9-Setup.exe
+            $file = Get-Item -LiteralPath dist/BuddyKit-3.0.10-Setup.exe
             $result['installer'] = @{ name = $file.Name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
           }
           $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'result.json') -Encoding ASCII
@@ -294,7 +294,7 @@ jobs:
           from nacl.secret import SecretBox
 
           key = base64.b64decode(os.environ['BUDDYKIT_BUILD_KEY'], validate=True)
-          source = Path('dist/BuddyKit-3.0.9-Setup.exe')
+          source = Path('dist/BuddyKit-3.0.10-Setup.exe')
           raw = source.read_bytes()
           sealed = source.with_suffix('.exe.enc')
           sealed.write_bytes(SecretBox(key).encrypt(raw))
@@ -313,9 +313,9 @@ jobs:
         if: steps.seal_installer.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: BuddyKit-windows-installer-3.0.9-72
+          name: BuddyKit-windows-installer-3.0.10-73
           path: |
-            ${{ github.workspace }}/.build/src/dist/BuddyKit-3.0.9-Setup.exe.enc
+            ${{ github.workspace }}/.build/src/dist/BuddyKit-3.0.10-Setup.exe.enc
             ${{ github.workspace }}/.build/src/dist/sealed.json
           if-no-files-found: error
           retention-days: 7
@@ -324,10 +324,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: BuddyKit-windows-evidence-3.0.9-72
+          name: BuddyKit-windows-evidence-3.0.10-73
           path: |
-            ${{ runner.temp }}/buddykit-windows-3.0.9-72-evidence/**/*.json
-            ${{ runner.temp }}/buddykit-windows-3.0.9-72-evidence/**/*.log
-            ${{ runner.temp }}/buddykit-windows-3.0.9-72-evidence/**/*.png
+            ${{ runner.temp }}/buddykit-windows-3.0.10-73-evidence/**/*.json
+            ${{ runner.temp }}/buddykit-windows-3.0.10-73-evidence/**/*.log
+            ${{ runner.temp }}/buddykit-windows-3.0.10-73-evidence/**/*.png
           if-no-files-found: ignore
           retention-days: 7
