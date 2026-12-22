@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  EXPECTED_SOURCE_COMMIT: 2975cf0b5e212613df5a91b634b30b97c953f7aa
-  EXPECTED_SOURCE_SHA256: 3e128f79c7cee969d35117c9201fdad7c2f31154cf8bcdd63214975d2298d626
+  EXPECTED_SOURCE_COMMIT: 3386f2e8cf9eae1ea43376b3e5f8140780a497ef
+  EXPECTED_SOURCE_SHA256: 657d7f9aaf800b66f6becbc4ae2f147c5c4cfc9b7337cce97e43bd80bdf8ea88
 
 jobs:
   windows-release:
@@ -136,6 +136,15 @@ jobs:
           $text = Get-Content -Raw (Join-Path $env:BK_EVIDENCE 'tests.log')
           if ($text -notmatch 'All tests passed!') { throw 'Passing Dart test summary not found.' }
 
+      - name: Verify release runtime sanitization contracts
+        id: runtime_sanitizer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/test_tocodex_runtime_release.py
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime sanitization contracts failed.' }
+          @{ passed = $true } | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'runtime-sanitizer.json') -Encoding ASCII
+
       - name: Parse Windows PowerShell 5.1 scripts and compile updater CSharp
         id: powershell_contract
         run: |
@@ -216,7 +225,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $steps = $env:STEP_RESULTS | ConvertFrom-Json
-          $required = @('request', 'checkout', 'source', 'flutter', 'pub', 'analyze', 'tests', 'powershell_contract', 'native_runtime', 'release', 'stage_runtime', 'native_no_uia', 'version', 'single_instance')
+          $required = @('request', 'checkout', 'source', 'flutter', 'pub', 'analyze', 'tests', 'runtime_sanitizer', 'powershell_contract', 'native_runtime', 'release', 'stage_runtime', 'native_no_uia', 'version', 'single_instance')
           $outcomes = [ordered]@{}
           foreach ($key in $required) {
             $property = $steps.PSObject.Properties[$key]
@@ -263,7 +272,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path $env:BK_EVIDENCE -Force | Out-Null
           $steps = $env:STEP_RESULTS | ConvertFrom-Json
-          $required = @('request', 'checkout', 'source', 'flutter', 'pub', 'analyze', 'tests', 'powershell_contract', 'native_runtime', 'release', 'stage_runtime', 'native_no_uia', 'version', 'single_instance', 'prepackage_gate', 'installer', 'install_smoke')
+          $required = @('request', 'checkout', 'source', 'flutter', 'pub', 'analyze', 'tests', 'runtime_sanitizer', 'powershell_contract', 'native_runtime', 'release', 'stage_runtime', 'native_no_uia', 'version', 'single_instance', 'prepackage_gate', 'installer', 'install_smoke')
           $outcomes = [ordered]@{}
           foreach ($key in $required) {
             $property = $steps.PSObject.Properties[$key]
