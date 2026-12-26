@@ -1,0 +1,187 @@
+name: Verify Windows 3.0.16+83 to 3.0.17+84 via the public update button
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact approved private source commit (40 hexadecimal characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-ota-3.0.17-84-${{ inputs.source_commit }}
+  cancel-in-progress: false
+
+env:
+  EXPECTED_SOURCE_COMMIT: ae9da9bba89d9e77ef6232ab228a1bb5113867d9
+  EXPECTED_SOURCE_SHA256: 003859c9c666618602d9f8c74c5aa6006889945144ec007dedf67739208504d6
+
+jobs:
+  public-button-test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+        working-directory: .build/src
+    steps:
+      - name: Validate build request
+        id: request
+        working-directory: .
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:SOURCE_COMMIT -notmatch '^[0-9a-f]{40}$') { throw 'An exact source commit is required.' }
+          if ($env:SOURCE_COMMIT -ne $env:EXPECTED_SOURCE_COMMIT) { throw 'Requested commit is not the approved build input.' }
+          if ([string]::IsNullOrWhiteSpace($env:BUILD_KEY)) { throw 'BUDDYKIT_BUILD_KEY secret is missing.' }
+          $env:BK_EVIDENCE = Join-Path $env:RUNNER_TEMP 'buddykit-windows-3.0.17-84-evidence'
+          ('BK_EVIDENCE=' + $env:BK_EVIDENCE) | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Path $env:BK_EVIDENCE -Force | Out-Null
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Git configuration failed.' }
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          BUILD_KEY: ${{ secrets.BUDDYKIT_BUILD_KEY }}
+
+      - name: Check out encrypted build input
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install decryption dependency
+        working-directory: .
+        run: python -m pip install --disable-pip-version-check --no-cache-dir PyNaCl==1.6.2
+
+      - name: Decrypt and verify the approved source
+        id: source
+        working-directory: .
+        env:
+          BUDDYKIT_BUILD_KEY: ${{ secrets.BUDDYKIT_BUILD_KEY }}
+          SOURCE_ROOT: ${{ github.workspace }}/.build/src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import base64
+          import hashlib
+          import os
+          import tarfile
+          from pathlib import Path
+          from nacl.secret import SecretBox
+
+          key = base64.b64decode(os.environ['BUDDYKIT_BUILD_KEY'], validate=True)
+          if len(key) != SecretBox.KEY_SIZE:
+              raise RuntimeError('Invalid build decryption key length')
+          # 密文按 700,000 字节分片存放在 release-inputs/（GitHub 的 contents
+          # 与 blob 接口对超过约 4 MB 的请求体会返回误导性的 401），拼回原密文
+          # 后再解密；EXPECTED_SOURCE_SHA256 校验的仍是解密后的明文。
+          inputs = Path('.github/release-inputs')
+          parts = sorted(inputs.glob('BuddyKit-3.0.17-84.tar.enc.part-*'))
+          if not parts:
+              raise RuntimeError('No encrypted build input parts found')
+          encrypted = b''.join(part.read_bytes() for part in parts)
+          plaintext = SecretBox(key).decrypt(encrypted)
+          expected = os.environ['EXPECTED_SOURCE_SHA256'].strip().lower()
+          actual = hashlib.sha256(plaintext).hexdigest()
+          if actual != expected:
+              raise RuntimeError('Build input checksum does not match the approved source')
+          source = Path(os.environ['SOURCE_ROOT'])
+          source.mkdir(parents=True, exist_ok=True)
+          archive = Path(os.environ['RUNNER_TEMP']) / 'BuddyKit-3.0.17-84-source.tar.gz'
+          archive.write_bytes(plaintext)
+          del plaintext, key, encrypted
+          with tarfile.open(archive, 'r:gz') as bundle:
+              bundle.extractall(source, filter='data')
+          archive.unlink()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Source decryption failed.' }
+          if ((Get-Content -Raw '.build/src/app/pubspec.yaml') -notmatch '(?m)^version:\s*3\.0\.17\+84\s*$') { throw 'Expected source version 3.0.17+84.' }
+          if (-not (Test-Path -LiteralPath '.build/src/runtime/tocodex-base/data/plugins.yml' -PathType Leaf)) { throw 'Magpie runtime base is missing from the source.' }
+          @{ sourceCommit = $env:EXPECTED_SOURCE_COMMIT; sourceArchiveSHA256 = $env:EXPECTED_SOURCE_SHA256; version = '3.0.17'; build = 84; repositoryPrivate = $true; realWorkBuddyAcceptance = $false } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'source.json') -Encoding ASCII
+
+      - name: Verify the live signed target and the desktop test script
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-FileHash -LiteralPath 'scripts/test_windows_auto_update.ps1' -Algorithm SHA256).Hash -ne '0cfd5e678f99d4886bd1c3012b82524dd8fb528efcca827d8a36395a09c11010') { throw 'Update test script differs from reviewed code.' }
+          if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'BuddyKit')) { throw 'Expected clean GitHub-hosted desktop.' }
+          @'
+          from nacl.signing import VerifyKey
+          from base64 import b64decode
+          from urllib.request import urlopen
+          import json
+          with urlopen('https://buddykit.maple.xin/updates/stable.json', timeout=30) as r:
+              envelope = json.loads(r.read(65536))
+          verify = VerifyKey(b64decode('hATJc/39rvasdCH05OlQpyMwyEQmW30dfYEQ6NMPcOI='))
+          payload = json.loads(verify.verify(b64decode(envelope['payload']), b64decode(envelope['signature'])))
+          target = payload['platforms']['windows']
+          if payload['channel'] != 'stable' or target['version'] != '3.0.17' or target['build'] != 84 or target['url'] != 'https://github.com/itzhaolei/BuddyKit-site/releases/download/v3.0.17-84/BuddyKit-3.0.17-Setup.exe':
+              raise RuntimeError('The official signed Windows feed does not point to the target release.')
+          print('Official 84 feed verified, Windows SHA256:', target['sha256'])
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Official feed verification failed.' }
+
+      - name: Install the pinned public 83 baseline in the hosted runner
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'BuddyKit-3.0.16-Setup.exe'
+          $url = 'https://github.com/itzhaolei/BuddyKit-site/releases/download/v3.0.16-83/BuddyKit-3.0.16-Setup.exe'
+          & curl.exe --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 210 --output $exe $url
+          if ($LASTEXITCODE -ne 0) { throw '83 download failed.' }
+          if ((Get-Item -LiteralPath $exe).Length -ne 96523972 -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne 'b69ff4fe712920048035851bc6bb1c9b0a216698365b196dc54c5dacd477144b') { throw 'Published 83 installer identity mismatch.' }
+          $baseline = Join-Path $env:RUNNER_TEMP 'BuddyKit-baseline-83'
+          $proc = Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/DIR="' + $baseline + '"')) -PassThru
+          try {
+            if (-not $proc.WaitForExit(120000)) { throw '83 install timed out.' }
+            if ($proc.ExitCode -ne 0) { throw '83 install failed.' }
+          } finally { $proc.Dispose() }
+          if ((Get-Item -LiteralPath (Join-Path $baseline 'buddykit.exe')).VersionInfo.ProductVersion -ne '3.0.16+83') { throw 'Expected an actual 83 executable.' }
+
+      - name: Run the desktop button test with the live updater
+        timeout-minutes: 13
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseline = Join-Path $env:RUNNER_TEMP 'BuddyKit-baseline-83'
+          $evidence = Join-Path $env:RUNNER_TEMP 'BuddyKit-button-evidence'
+          try {
+            & .\scripts\test_windows_auto_update.ps1 -BaselineDirectory $baseline -BaselineVersion '3.0.16' -BaselineBuild 83 -ExpectedVersion '3.0.17' -ExpectedBuild 84 -EvidenceDirectory $evidence
+            $result = Get-Content -LiteralPath (Join-Path $evidence 'windows-auto-update.json') -Raw | ConvertFrom-Json
+            if (-not $result.success -or $result.baselineVersion -ne '3.0.16+83' -or $result.installedVersion -ne '3.0.17+84') { throw 'Update evidence failed validation.' }
+            if ($result.beforeCreationTicks -eq $result.afterCreationTicks -and $result.beforeProcessId -eq $result.afterProcessId) { throw 'No process transition.' }
+            if (@($result.preservedFileHashes.PSObject.Properties).Count -lt 3) { throw 'Missing fixture preservation checks.' }
+            [ordered]@{success=$true; baseline=$result.baselineVersion; installed=$result.installedVersion; sameDirectoryRestart=$true; syntheticFilesPreserved=$true; invokedThrough=$result.invokedThrough; sourceCommit=$env:EXPECTED_SOURCE_COMMIT; workflowCommit=$env:GITHUB_SHA} |
+              ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:BK_EVIDENCE 'button-result.json') -Encoding ASCII
+          } catch {
+            Write-Host ('Button test failed at script line ' + $_.InvocationInfo.ScriptLineNumber)
+            $failure = Join-Path $evidence 'windows-auto-update-failure.json'
+            if (Test-Path -LiteralPath $failure -PathType Leaf) {
+              $details = Get-Content -LiteralPath $failure -Raw | ConvertFrom-Json
+              $name83 = 'BuddyKit ' + [char]0x7248 + [char]0x672c + ' 3.0.16'
+              $name84 = 'BuddyKit ' + [char]0x7248 + [char]0x672c + ' 3.0.17'
+              $new84 = [string][char]0x65b0 + [char]0x7248 + [char]0x672c + ' v3.0.17'
+              foreach ($label in @($name83,$new84,$name84)) {
+                $hit = @($details.observedNames | Where-Object { $_ -match ('^' + [regex]::Escape($label) + '(?:$|\. |\r?\n)') }).Count -gt 0
+                Write-Host ('Observed ' + $label + ' : ' + $hit)
+              }
+              foreach ($msg in @('The real public signed feed did not produce a visible update button', 'The original exact process did not exit', 'The replacement application did not render its version label', 'The updater reopened the wrong build', 'Same-user application data was changed or lost', 'The rendered updater reported failure')) {
+                if ($details.error -like ($msg + '*')) { Write-Host $msg }
+              }
+            }
+            throw 'Real Windows button update was not confirmed.'
+          }
+
+      - name: Publish the bounded synthetic test summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: BuddyKit-Windows-button-83-to-84
+          path: ${{ env.BK_EVIDENCE }}/button-result.json
+          if-no-files-found: error
+          retention-days: 3
